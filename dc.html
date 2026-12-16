@@ -152,6 +152,14 @@ body.klar .avvsamling{display:block}
 
 .val.scen,.val.tillval{flex-wrap:wrap}
 .val.scen button{white-space:normal;text-align:left}
+.efterhand{background:var(--yta);border:1px solid var(--ln);border-left:4px solid var(--gron);border-radius:0 10px 10px 0;padding:10px 14px;font-size:13px;margin-bottom:12px}
+.efterhand b{display:block;font-family:var(--rub);font-size:13px;margin-bottom:2px}
+.intro ol{margin:4px 0 8px;padding-left:20px}.intro li{margin-bottom:4px}
+.bildref{grid-column:2;font-size:12px;color:var(--gron);font-weight:600}
+.radtips{grid-column:2;font-size:12.5px;line-height:1.4;background:#fff7e6;color:#5c3b06;border-left:3px solid #b45309;padding:5px 9px;border-radius:0 5px 5px 0}
+body.klar .radtips{display:none!important}
+.kalla{display:block;font-size:11px;color:var(--svag);font-weight:400;min-width:64px}
+@media print{.radtips{display:none!important}.efterhand{break-inside:avoid}}
 .scentext{font-size:12.5px;color:var(--etikett);margin:8px 0 0;background:var(--falt);border-radius:6px;padding:7px 10px}
 .varde{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--svag);flex:none}
 .varde input{font:inherit;font-size:14px;width:64px;padding:5px 7px;border:1px solid var(--ln);border-radius:6px;background:var(--falt);color:var(--text);min-height:34px}
@@ -409,6 +417,9 @@ let S=TOM();
 try{Object.assign(S,JSON.parse(ls.get(NYCKEL)||'{}'))}catch(e){}
 try{const m=JSON.parse(ls.get(MINNE)||'{}');['ue','orgnr','instrument'].forEach(k=>{if(!S[k]&&m[k])S[k]=m[k]})}catch(e){}
 function applyP(){if(P){PFALT.forEach(k=>{if(P[k])S[k]=P[k]});if(CFG.scen){if(P.scen)S.scen=P.scen;S.tillval=P.tillval||{}}}}
+/* Upprättad i efterhand: P.efterhand, P.slut, P.instrument, P.testsp, P.matt{S1:{voc,riso,kalla}}, P.bilder[{id,text,d}],
+   P.radbild{rad:'F1, F2'} och P.radtips{rad:'text'}. Läggs in en gång; montören kan ändra allt. Raderna bockas aldrig i förväg. */
+function applyEfterhand(){if(!P||!P.efterhand||S.efterhandInlagd)return;['slut','instrument','testsp'].forEach(k=>{if(P[k])S[k]=P[k]});if(P.matt){S.strangar=Object.keys(P.matt);S.matt=JSON.parse(JSON.stringify(P.matt))}S.bilder=(P.bilder||[]).map(b=>({id:b.id,text:b.text}));S.efterhandInlagd=true}
 applyP();
 if(!S.ar)S.ar={};
 let timer,lagringOk=true;
@@ -417,10 +428,12 @@ function status(t){const el=$('#status');if(!el)return;const sak=saknas();el.inn
 
 /* bilder: IndexedDB, annars i minnet */
 const BILDMINNE={};
+const BP=/^#[pk]=/.test(location.hash)?hsh(location.hash)+':':'';   // egna bilder per projektlänk
 const DB=new Promise(res=>{try{const r=indexedDB.open('arvako-egenkontroll-'+CFG.typ,1);r.onupgradeneeded=()=>r.result.createObjectStore('bild');r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}});
-async function bildSpara(k,v){BILDMINNE[k]=v;const db=await DB;if(!db)return;try{await new Promise((res,rej)=>{const t=db.transaction('bild','readwrite');t.objectStore('bild').put(v,k);t.oncomplete=res;t.onerror=()=>rej(t.error)})}catch(e){}}
-async function bildLas(k){if(BILDMINNE[k])return BILDMINNE[k];const db=await DB;if(!db)return null;try{return await new Promise(res=>{const r=db.transaction('bild').objectStore('bild').get(k);r.onsuccess=()=>res(r.result||null);r.onerror=()=>res(null)})}catch(e){return null}}
-async function bildBort(k){delete BILDMINNE[k];const db=await DB;if(!db)return;try{await new Promise(res=>{const t=db.transaction('bild','readwrite');t.objectStore('bild').delete(k);t.oncomplete=res;t.onerror=res})}catch(e){}}
+async function bildSpara(k,v){BILDMINNE[k]=v;const db=await DB;if(!db)return;try{await new Promise((res,rej)=>{const t=db.transaction('bild','readwrite');t.objectStore('bild').put(v,BP+k);t.oncomplete=res;t.onerror=()=>rej(t.error)})}catch(e){}}
+function bildUrP(k){const b=P&&P.bilder&&P.bilder.find(x=>x.id===k);return b?b.d:null}
+async function bildLas(k){if(BILDMINNE[k])return BILDMINNE[k];const db=await DB;if(!db)return bildUrP(k);const hamta=n=>new Promise(res=>{try{const r=db.transaction('bild').objectStore('bild').get(n);r.onsuccess=()=>res(r.result||null);r.onerror=()=>res(null)}catch(e){res(null)}});return await hamta(BP+k)||bildUrP(k)||(BP?await hamta(k):null)}
+async function bildBort(k){delete BILDMINNE[k];const db=await DB;if(!db)return;try{await new Promise(res=>{const t=db.transaction('bild','readwrite');t.objectStore('bild').delete(BP+k);t.oncomplete=res;t.onerror=res})}catch(e){}}
 function krymp(fil,max){return new Promise(res=>{const img=new Image();const url=URL.createObjectURL(fil);img.onload=()=>{let w=img.width,h=img.height;const s=Math.min(1,max/Math.max(w,h));w=Math.round(w*s);h=Math.round(h*s);const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(img,0,0,w,h);URL.revokeObjectURL(url);res(c.toDataURL('image/jpeg',0.78))};img.onerror=()=>{URL.revokeObjectURL(url);res(null)};img.src=url})}
 
 
@@ -508,7 +521,7 @@ function renderCheck(){
       const varden=(o.v||[]).map(([k,enh,etik])=>`<label class="varde">${etik?`<span>${etik}</span>`:''}<input inputmode="${/^(jfb|lbjfb|prodtid)$/.test(k)?'text':'decimal'}" data-val="${nr}:${k}" value="${esc((S.val[nr]||{})[k])}">${enh?`<span>${enh}</span>`:''}</label>`).join('');
       d.innerHTML=`<div class="nr">${vn(nr)}</div><div class="txt">${txt}${o.ans?`<span class="ans">${o.ans}</span>`:''}</div>
         <div class="linje"><div class="val" data-rad="${nr}">${knappar}</div>${varden}<div class="kom"><input data-kom="${nr}" placeholder="${o.alt?'Var / kommentar':'Kommentar'}"></div></div>
-        <div class="tid" data-tid="${nr}">${fmtTid(S.tid[nr])}</div>`;
+        <div class="tid" data-tid="${nr}">${fmtTid(S.tid[nr])}</div>${P&&P.radbild&&P.radbild[nr]?`<div class="bildref">Bild ${esc(P.radbild[nr])}</div>`:''}${P&&P.radtips&&P.radtips[nr]?`<div class="radtips">${esc(P.radtips[nr])}</div>`:''}`;
       s.appendChild(d);
       const inp=d.querySelector('[data-kom]');inp.value=S.kom[nr]||'';inp.oninput=()=>{S.kom[nr]=inp.value;spara()};
       d.querySelectorAll('[data-val]').forEach(vi=>vi.oninput=()=>{const [n,k]=vi.dataset.val.split(':');(S.val[n]=S.val[n]||{})[k]=vi.value;spara()});
@@ -540,8 +553,8 @@ function renderMatt(){
   S.strangar.forEach((n,i)=>{
     const m=S.matt[n]||(S.matt[n]={});const v=voc(m);const pol=isNaN(v)?'':(v<0?'omv':'ok');
     const tr=document.createElement('tr');
-    tr.innerHTML=`<td><b>${n}</b></td><td><input inputmode="decimal" value="${esc(m.voc)}" data-m="voc"></td><td><span class="pol ${pol}">${pol==='omv'?'Omvänd':pol==='ok'?'Korrekt':'—'}</span></td><td><input inputmode="decimal" value="${esc(m.riso)}" data-m="riso"></td><td>${i===S.strangar.length-1&&S.strangar.length>1?'<button type="button" class="ta" data-tabort>ta bort</button>':''}</td>`;
-    tr.querySelectorAll('input').forEach(inp=>inp.oninput=()=>{m[inp.dataset.m]=inp.value;spara();if(inp.dataset.m==='voc'){const vv=voc(m);const sp=tr.querySelector('.pol');const p=isNaN(vv)?'':(vv<0?'omv':'ok');sp.className='pol '+p;sp.textContent=p==='omv'?'Omvänd':p==='ok'?'Korrekt':'—'}kollaMatt()});
+    tr.innerHTML=`<td><b>${n}</b>${m.kalla?`<small class="kalla">${esc(m.kalla)}</small>`:''}</td><td><input inputmode="decimal" value="${esc(m.voc)}" data-m="voc"></td><td><span class="pol ${pol}">${pol==='omv'?'Omvänd':pol==='ok'?'Korrekt':'—'}</span></td><td><input inputmode="decimal" value="${esc(m.riso)}" data-m="riso"></td><td>${i===S.strangar.length-1&&S.strangar.length>1?'<button type="button" class="ta" data-tabort>ta bort</button>':''}</td>`;
+    tr.querySelectorAll('input').forEach(inp=>inp.oninput=()=>{m[inp.dataset.m]=inp.value;if(m.kalla){m.kalla='';const kl=tr.querySelector('.kalla');if(kl)kl.remove()}spara();if(inp.dataset.m==='voc'){const vv=voc(m);const sp=tr.querySelector('.pol');const p=isNaN(vv)?'':(vv<0?'omv':'ok');sp.className='pol '+p;sp.textContent=p==='omv'?'Omvänd':p==='ok'?'Korrekt':'—'}kollaMatt()});
     const t2=tr.querySelector('[data-tabort]');if(t2)t2.onclick=()=>{const bort=S.strangar.pop();delete S.matt[bort];renderMatt();spara()};
     tb.appendChild(tr);
   });
@@ -821,6 +834,11 @@ function visaForifyllt(){
   }
   const lb=$('#layoutbild');if(lb)lb.innerHTML=P.layout?`<img src="${P.layout}" alt="Stränglayout" style="max-width:100%;max-height:420px;display:block;border-radius:6px">`:'<span>Stränglayouten finns i UE-underlaget för projektet.</span>';
   const lh=$('#layout-hjalp');if(lh)lh.textContent=P.layout?'Stränglayouten från platsbesöket. Bekräfta att den är byggd så, eller beskriv ändringen och ta en bild.':'Stränglayouten finns i UE-underlaget från Arvako. Bekräfta att den är byggd så, eller beskriv ändringen och ta en bild.';
+  if(P.efterhand){
+    $('#s-projekt').insertAdjacentHTML('beforebegin',`<div class="efterhand" id="efterhand"><b>Upprättad i efterhand</b>${esc(P.efterhand)}</div>`);
+    const i=$('#intro');if(i)i.innerHTML='<b>Så gör du</b><p>Arvako har lagt in dina bilder, mätvärdena som syns på dem, stränglayouten och projektuppgifterna. Kvar för dig:</p><ol><li>Bekräfta stränglayouten.</li><li>Gå igenom raderna och bocka det som stämmer. Under raden står vilken bild som hör till. Stämmer något inte: välj Avvikelse och skriv vad.</li><li>Kolla att mätvärdena är rätt och att de hör till rätt sträng. Ändra om något är fel.</li><li>Skriv ditt namn, signera med dagens datum och tryck <b style="display:inline">Skicka</b>.</li></ol><p>Vet du inte, gissa inte: lämna raden tom och skriv en kommentar.</p>';
+    return;
+  }
   const i=$('#intro');if(i)i.insertAdjacentHTML('afterbegin',P.arnamn?'<p class="forifyllt-info"><b>Förifyllt av Arvako:</b> projektet och Arvakos rader är redan ifyllda. Du fyller i dina rader, bilderna och signerar.</p>':'<p class="forifyllt-info"><b>Förifyllt av Arvako:</b> projektuppgifterna är redan ifyllda. Du fyller i dina rader, bilderna och signerar — Arvako fyller i projekteringens rader vid granskningen.</p>');
 }
 
@@ -857,7 +875,7 @@ async function lasProjektfil(){
     const key=await crypto.subtle.importKey('raw',ub64(m[2]),'AES-GCM',false,['decrypt']);
     const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv},key,data);
     const p=JSON.parse(new TextDecoder().decode(pt));if(p.typ&&p.typ!==CFG.typ)throw new Error('fel formulär');
-    P=p;applyP();
+    P=p;applyP();applyEfterhand();
   }catch(e){
     const w=$('.wrap');if(w)w.insertAdjacentHTML('afterbegin','<div class="utkast" style="display:block">Projektet kunde inte läsas från länken. Kontrollera att du öppnat hela länken från underlaget, eller ring Arvako.</div>');
   }
