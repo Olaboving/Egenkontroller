@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <title>Egenkontroll solcellsmontage</title>
+<meta property="og:title" content="Egenkontroll solcellsmontage">
+<script>
+/* Kundnamnet får stå först i länken: dc.html#Kund-Namn/k=<id>.<nyckel>. Det ligger efter # och skickas inte till servern. */
+const HASH=(()=>{const h=location.hash,m=h.match(/^#([^\/=]+)\/(?=[kp]=)/);if(!m)return h;let n=m[1];try{n=decodeURIComponent(n)}catch(e){}n=n.replace(/-/g,' ');document.title='Egenkontroll '+n;document.querySelector('meta[property="og:title"]').content=document.title;return '#'+h.slice(m[0].length)})();
+</script>
 <style>
 /* Arvakos egenkontrollformulär, länkversion. */
 :root{
@@ -405,11 +410,11 @@ const KAM='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-wid
 /* ---------- projektlänk: #p=<base64url(JSON)> förifyller projekt och Arvakos del; #arvako = Arvakos läge ---------- */
 const ARVAKO=location.hash==='#arvako';
 let P=null;
-try{const m=location.hash.match(/^#p=([A-Za-z0-9_-]+)/);if(m){let b=m[1].replace(/-/g,'+').replace(/_/g,'/');while(b.length%4)b+='=';const by=Uint8Array.from(atob(b),c=>c.charCodeAt(0));P=JSON.parse(new TextDecoder().decode(by));if(P.typ&&P.typ!==CFG.typ)P=null}}catch(e){P=null}
+try{const m=HASH.match(/^#p=([A-Za-z0-9_-]+)/);if(m){let b=m[1].replace(/-/g,'+').replace(/_/g,'/');while(b.length%4)b+='=';const by=Uint8Array.from(atob(b),c=>c.charCodeAt(0));P=JSON.parse(new TextDecoder().decode(by));if(P.typ&&P.typ!==CFG.typ)P=null}}catch(e){P=null}
 function hsh(x){let h=5381;for(const c of x)h=((h*33)^c.charCodeAt(0))>>>0;return h.toString(36)}
 const PFALT=['projektnamn','kund','adress','ue','orgnr'];
 const STATUSTXT={ok:'OK',ea:'Inte aktuell',avv:'Avvikelse'};
-const NYCKEL='arvako-egenkontroll-'+CFG.typ+'-utkast-v2'+(/^#[pk]=/.test(location.hash)?'-p'+hsh(location.hash):'')+(ARVAKO?'-arvako':'');
+const NYCKEL='arvako-egenkontroll-'+CFG.typ+'-utkast-v2'+(/^#[pk]=/.test(HASH)?'-p'+hsh(HASH):'')+(ARVAKO?'-arvako':'');
 const MINNE='arvako-egenkontroll-minne';   // företag, org.nr, instrument — sparas mellan projekt
 const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v);return true}catch(e){return false}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
 const TOM=()=>({scen:'',tillval:{},strangar:['S1','S2'],matt:{},rad:{},kom:{},tid:{},val:{},avv:[],bilder:[],sig:null,sign_datum:idag()});
@@ -419,7 +424,12 @@ try{const m=JSON.parse(ls.get(MINNE)||'{}');['ue','orgnr','instrument'].forEach(
 function applyP(){if(P){PFALT.forEach(k=>{if(P[k])S[k]=P[k]});if(CFG.scen){if(P.scen)S.scen=P.scen;S.tillval=P.tillval||{}}}}
 /* Upprättad i efterhand: P.efterhand, P.slut, P.instrument, P.testsp, P.matt{S1:{voc,riso,kalla}}, P.bilder[{id,text,d}],
    P.radbild{rad:'F1, F2'} och P.radtips{rad:'text'}. Läggs in en gång; montören kan ändra allt. Raderna bockas aldrig i förväg. */
-function applyEfterhand(){if(!P||!P.efterhand||S.efterhandInlagd)return;['slut','instrument','testsp'].forEach(k=>{if(P[k])S[k]=P[k]});if(P.matt){S.strangar=Object.keys(P.matt);S.matt=JSON.parse(JSON.stringify(P.matt))}S.bilder=(P.bilder||[]).map(b=>({id:b.id,text:b.text}));S.efterhandInlagd=true}
+function applyEfterhand(){if(!P||!P.efterhand)return;
+  if(S.efterhandInlagd){ // Arvako kan komplettera samma länk i efterhand: nya bilder och värden läggs till, inget skrivs över
+    const pb=S.pb||(P.bilder||[]).map(b=>b.id);(P.bilder||[]).forEach(b=>{if(!pb.includes(b.id)&&!S.bilder.some(x=>x.id===b.id)){S.bilder.push({id:b.id,text:b.text});pb.push(b.id)}});S.pb=pb;
+    Object.entries(P.matt||{}).forEach(([n,m])=>{if(!S.strangar.includes(n))return;const q=S.matt[n]=S.matt[n]||{};let ny=false;['voc','riso'].forEach(k=>{if(!q[k]&&m[k]){q[k]=m[k];ny=true}});if(ny&&m.kalla)q.kalla=m.kalla});
+    ['slut','instrument','testsp'].forEach(k=>{if(!S[k]&&P[k])S[k]=P[k]});return}
+  S.pb=(P.bilder||[]).map(b=>b.id);['slut','instrument','testsp'].forEach(k=>{if(P[k])S[k]=P[k]});if(P.matt){S.strangar=Object.keys(P.matt);S.matt=JSON.parse(JSON.stringify(P.matt))}S.bilder=(P.bilder||[]).map(b=>({id:b.id,text:b.text}));S.efterhandInlagd=true}
 applyP();
 if(!S.ar)S.ar={};
 let timer,lagringOk=true;
@@ -428,7 +438,7 @@ function status(t){const el=$('#status');if(!el)return;const sak=saknas();el.inn
 
 /* bilder: IndexedDB, annars i minnet */
 const BILDMINNE={};
-const BP=/^#[pk]=/.test(location.hash)?hsh(location.hash)+':':'';   // egna bilder per projektlänk
+const BP=/^#[pk]=/.test(HASH)?hsh(HASH)+':':'';   // egna bilder per projektlänk
 const DB=new Promise(res=>{try{const r=indexedDB.open('arvako-egenkontroll-'+CFG.typ,1);r.onupgradeneeded=()=>r.result.createObjectStore('bild');r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}});
 async function bildSpara(k,v){BILDMINNE[k]=v;const db=await DB;if(!db)return;try{await new Promise((res,rej)=>{const t=db.transaction('bild','readwrite');t.objectStore('bild').put(v,BP+k);t.oncomplete=res;t.onerror=()=>rej(t.error)})}catch(e){}}
 function bildUrP(k){const b=P&&P.bilder&&P.bilder.find(x=>x.id===k);return b?b.d:null}
@@ -704,7 +714,7 @@ async function skicka(){
   if(!S.slut){S.slut=idag();const e=document.querySelector('[data-k=slut]');if(e)e.value=S.slut}
   status('Skapar dokumentet …');
   const doc=document.documentElement.cloneNode(true);const w=doc.querySelector('.wrap');
-  doc.querySelectorAll('script,datalist,#slutfor,#forbered,.dock,#intro,#arvako-lank,#efter-skicka').forEach(x=>x.remove());
+  doc.querySelectorAll('script,datalist,#slutfor,#forbered,.dock,#intro,#arvako-lank,#efter-skicka,#vantabild').forEach(x=>x.remove());
   doc.querySelector('body').classList.add('klar');
   for(const inp of doc.querySelectorAll('input,textarea')){
     if(inp.type==='file'){inp.remove();continue}
@@ -834,9 +844,14 @@ function visaForifyllt(){
   }
   const lb=$('#layoutbild');if(lb)lb.innerHTML=P.layout?`<img src="${P.layout}" alt="Stränglayout" style="max-width:100%;max-height:420px;display:block;border-radius:6px">`:'<span>Stränglayouten finns i UE-underlaget för projektet.</span>';
   const lh=$('#layout-hjalp');if(lh)lh.textContent=P.layout?'Stränglayouten från platsbesöket. Bekräfta att den är byggd så, eller beskriv ändringen och ta en bild.':'Stränglayouten finns i UE-underlaget från Arvako. Bekräfta att den är byggd så, eller beskriv ändringen och ta en bild.';
+  if(P.kund){document.title='Egenkontroll '+P.kund;const h=document.querySelector('header h1');if(h)h.insertAdjacentHTML('afterend',`<div style="font-family:var(--rub);font-size:16px;font-weight:600;color:var(--gron)">${esc(P.projektnamn||P.kund)}</div>`)}
   if(P.efterhand){
+    if(P.mattips){const t=document.querySelector('#s-strang .tabell-scroll');if(t)t.insertAdjacentHTML('beforebegin',`<div class="radtips" style="margin-bottom:8px">${esc(P.mattips)}</div>`)}
+    if(P.layouttips){const t=$('#layoutbild');if(t)t.insertAdjacentHTML('afterend',`<div class="radtips" style="margin-top:8px">${esc(P.layouttips)}</div>`)}
+    if(!P.layout){const t=$('#layoutbild');if(t)t.innerHTML='<span>Stränglayouten saknas här.</span>'}
     $('#s-projekt').insertAdjacentHTML('beforebegin',`<div class="efterhand" id="efterhand"><b>Upprättad i efterhand</b>${esc(P.efterhand)}</div>`);
     const i=$('#intro');if(i)i.innerHTML='<b>Så gör du</b><p>Arvako har lagt in dina bilder, mätvärdena som syns på dem, stränglayouten och projektuppgifterna. Kvar för dig:</p><ol><li>Bekräfta stränglayouten.</li><li>Gå igenom raderna och bocka det som stämmer. Under raden står vilken bild som hör till. Stämmer något inte: välj Avvikelse och skriv vad.</li><li>Kolla att mätvärdena är rätt och att de hör till rätt sträng. Ändra om något är fel.</li><li>Skriv ditt namn, signera med dagens datum och tryck <b style="display:inline">Skicka</b>.</li></ol><p>Vet du inte, gissa inte: lämna raden tom och skriv en kommentar.</p>';
+    if(P.vanta)$('#s-projekt').insertAdjacentHTML('beforebegin',`<div class="utkast" style="display:block" id="vantabild"><b>Vänta med den här.</b> ${esc(P.vanta)}</div>`);
     return;
   }
   const i=$('#intro');if(i)i.insertAdjacentHTML('afterbegin',P.arnamn?'<p class="forifyllt-info"><b>Förifyllt av Arvako:</b> projektet och Arvakos rader är redan ifyllda. Du fyller i dina rader, bilderna och signerar.</p>':'<p class="forifyllt-info"><b>Förifyllt av Arvako:</b> projektuppgifterna är redan ifyllda. Du fyller i dina rader, bilderna och signerar — Arvako fyller i projekteringens rader vid granskningen.</p>');
@@ -868,7 +883,7 @@ function start(){
 /* ---------- projektfil: #k=<id>.<nyckel> — krypterad fil p/<id>.txt (AES-GCM, nyckeln finns bara i länken) ---------- */
 function ub64(x){let b=x.replace(/-/g,'+').replace(/_/g,'/');while(b.length%4)b+='=';return Uint8Array.from(atob(b),c=>c.charCodeAt(0))}
 async function lasProjektfil(){
-  const m=location.hash.match(/^#k=([a-z0-9]+)\.([A-Za-z0-9_-]+)/);if(!m)return;
+  const m=HASH.match(/^#k=([a-z0-9]+)\.([A-Za-z0-9_-]+)/);if(!m)return;
   try{
     const r=await fetch('p/'+m[1]+'.txt',{cache:'no-store'});if(!r.ok)throw new Error('saknas');
     const raw=ub64((await r.text()).trim());const iv=raw.slice(0,12),data=raw.slice(12);
