@@ -369,8 +369,8 @@ const CHECK = [
   ]},
   {id:'dc', titel:'DC-dragning och inkoppling', vem:'ansvar ML', rader:[
     ['D1','Dubbelisolerad solcellskabel med rätt dimension på DC-sidan'],
-    ['D2','DC-kablage på tak enligt SEK Handbok 457 — plus och minus intill varandra, i separata rör'],
-    ['D3','Alla genomföringar i rör och tätade; plus och minus i separata rör'],
+    ['D2','DC-kablage på tak enligt SEK Handbok 457 — plus och minus intill varandra'],
+    ['D3','Alla genomföringar i rör och tätade'],
     ['D4','DC-kablage varaktigt fäst, skyddat mot slitage, kabelbrott och gnagare'],
     ['D5','Växelriktaren monterad på lämplig plats enligt leverantörens anvisningar'],
     ['D6','Batteriet monterat enligt leverantörens anvisningar, kraftkabel batteri–växelriktare dragen'],
@@ -404,7 +404,7 @@ const SCENTEXT={};
 
 const $=s=>document.querySelector(s);
 const esc=x=>String(x??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const tidTxt=nr=>S.fv&&S.fv[nr]&&S.rad[nr]?'Förifyllt av Arvako':fmtTid(S.tid[nr]);
+const tidTxt=nr=>S.fv&&S.fv[nr]&&S.rad[nr]?'':fmtTid(S.tid[nr]);
 const fmtTid=t=>t?new Date(t).toLocaleString('sv-SE',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'';
 const idag=()=>new Date().toISOString().slice(0,10);
 const KAM='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';
@@ -427,9 +427,9 @@ try{const m=JSON.parse(ls.get(MINNE)||'{}');['ue','orgnr','instrument'].forEach(
 function applyP(){if(P){PFALT.forEach(k=>{if(P[k])S[k]=P[k]});if(CFG.scen){if(P.scen)S.scen=P.scen;S.tillval=P.tillval||{}}}}
 /* Upprättad i efterhand: P.efterhand, P.slut, P.instrument, P.testsp, P.matt{S1:{voc,riso,kalla}}, P.bilder[{id,text,d}],
    P.radbild{rad:'F1, F2'} och P.radtips{rad:'text'}. Läggs in en gång; montören kan ändra allt. P.forval{rad:'ok'|'ea'|...} och P.forkom{rad:'text'} är Arvakos
-   förslag på svar: märks Förifyllt av Arvako tills montören rör raden, och bekräftas med signaturen. */
-function applyForval(){if(!P||!P.forval||S.forvalInlagd)return;S.fv=S.fv||{};
-  Object.entries(P.forval).forEach(([nr,v])=>{if(!S.rad[nr]){S.rad[nr]=v;S.fv[nr]=1}});
+   hjälp med ifyllnaden: raden får ingen tidsstämpel, montören stämmer av och bekräftar med signaturen. */
+function applyForval(){if(!P||!P.forval)return;S.fv=S.fv||{};S.fs=S.fs||(S.forvalInlagd?Object.keys(S.fv):[]);
+  Object.entries(P.forval).forEach(([nr,v])=>{if(S.fs.includes(nr))return;S.fs.push(nr);if(!S.rad[nr]){S.rad[nr]=v;S.fv[nr]=1}});
   Object.entries(P.forkom||{}).forEach(([nr,t])=>{if(!S.kom[nr])S.kom[nr]=t});
   if(P.layoutandring&&S.rad.layout_status==='avv'&&!S.layout_andring)S.layout_andring=P.layoutandring;
   S.forvalInlagd=true}
@@ -727,7 +727,6 @@ async function skicka(){
   const doc=document.documentElement.cloneNode(true);const w=doc.querySelector('.wrap');
   doc.querySelectorAll('script,datalist,#slutfor,#forbered,.dock,#intro,#arvako-lank,#efter-skicka,#vantabild').forEach(x=>x.remove());
   doc.querySelector('body').classList.add('klar');
-  if(S.fv&&S.sig&&S.intyg)Object.keys(S.fv).forEach(nr=>{const t=doc.querySelector(`[data-tid="${nr}"]`);if(t)t.textContent='Förifyllt av Arvako, bekräftat av montageledaren '+(S.sign_datum||'')});
   for(const inp of doc.querySelectorAll('input,textarea')){
     if(inp.type==='file'){inp.remove();continue}
     const live=document.querySelector(cssPath(inp));
@@ -862,8 +861,8 @@ function visaForifyllt(){
     if(P.layouttips){const t=$('#layoutbild');if(t)t.insertAdjacentHTML('afterend',`<div class="radtips" style="margin-top:8px">${esc(P.layouttips)}</div>`)}
     if(!P.layout){const t=$('#layoutbild');if(t)t.innerHTML='<span>Stränglayouten saknas här.</span>'}
     $('#s-projekt').insertAdjacentHTML('beforebegin',`<div class="efterhand" id="efterhand"><b>Upprättad i efterhand</b>${esc(P.efterhand)}</div>`);
-    if(P.forval){document.querySelectorAll('#s-sign small').forEach(x=>{if(x.textContent.includes('tidsstämplade'))x.innerHTML=x.innerHTML.replace('Raderna är tidsstämplade när de registrerades i formuläret.','Raderna som Arvako har förifyllt är förslag som montageledaren har gått igenom och bekräftar med sin signatur. Övriga rader är tidsstämplade när de registrerades i formuläret.')});
-      const i=$('#intro');if(i)i.innerHTML='<b>Så gör du</b><p>Det mesta är redan ifyllt, utifrån dina bilder och att villorna är gjorda på samma sätt. Svaren är förslag tills du signerar.</p><ol><li>Ögna igenom raderna. Ändra det som inte stämmer för just det här huset.</li><li>Fyll i det som är markerat med orange kant.</li><li>Kolla mätvärdena och fyll i det som saknas.</li><li>Skriv ditt namn, signera med dagens datum och tryck <b style="display:inline">Skicka</b>.</li></ol><p>Vet du inte, gissa inte: ta bort bocken och skriv en kommentar.</p>';}
+    if(P.forval){const ft=document.querySelector('#s-projekt .fyll');if(ft)ft.remove();document.querySelectorAll('#s-sign small').forEach(x=>{if(x.textContent.includes('tidsstämplade'))x.innerHTML=x.innerHTML.replace('Raderna är tidsstämplade när de registrerades i formuläret.','Dokumentet är upprättat i efterhand. Montageledaren stämmer av uppgifterna och bekräftar dem med sin signatur.')});
+      const i=$('#intro');if(i)i.innerHTML='<b>Så gör du</b><p>Det mesta är redan ifyllt, utifrån dina bilder och att villorna är gjorda på samma sätt. Stäm av, komplettera och signera.</p><ol><li>Ögna igenom raderna. Ändra det som inte stämmer för just det här huset.</li><li>Fyll i det som är markerat med orange kant.</li><li>Kolla mätvärdena och fyll i det som saknas.</li><li>Skriv ditt namn, signera med dagens datum och tryck <b style="display:inline">Skicka</b>.</li></ol><p>Vet du inte, gissa inte: ta bort bocken och skriv en kommentar.</p>';}
     else{const i=$('#intro');if(i)i.innerHTML='<b>Så gör du</b><p>Arvako har lagt in dina bilder, mätvärdena som syns på dem, stränglayouten och projektuppgifterna. Kvar för dig:</p><ol><li>Bekräfta stränglayouten.</li><li>Gå igenom raderna och bocka det som stämmer. Under raden står vilken bild som hör till. Stämmer något inte: välj Avvikelse och skriv vad.</li><li>Kolla att mätvärdena är rätt och att de hör till rätt sträng. Ändra om något är fel.</li><li>Skriv ditt namn, signera med dagens datum och tryck <b style="display:inline">Skicka</b>.</li></ol><p>Vet du inte, gissa inte: lämna raden tom och skriv en kommentar.</p>';}
     if(P.vanta)$('#s-projekt').insertAdjacentHTML('beforebegin',`<div class="utkast" style="display:block" id="vantabild"><b>Vänta med den här.</b> ${esc(P.vanta)}</div>`);
     return;
