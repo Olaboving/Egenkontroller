@@ -163,6 +163,8 @@ body.klar .avvsamling{display:block}
 .bildref{grid-column:2;font-size:12px;color:var(--gron);font-weight:600}
 .radtips{grid-column:2;font-size:12.5px;line-height:1.4;background:#fff7e6;color:#5c3b06;border-left:3px solid #b45309;padding:5px 9px;border-radius:0 5px 5px 0}
 body.klar .radtips{display:none!important}
+body:not(.klar) .rad.kvar{box-shadow:inset 4px 0 0 #b45309;padding-left:12px}
+#nasta{color:var(--gron);font-weight:600}
 .kalla{display:block;font-size:11px;color:var(--svag);font-weight:400;min-width:64px}
 @media print{.radtips{display:none!important}.efterhand{break-inside:avoid}}
 .scentext{font-size:12.5px;color:var(--etikett);margin:8px 0 0;background:var(--falt);border-radius:6px;padding:7px 10px}
@@ -402,6 +404,7 @@ const SCENTEXT={};
 
 const $=s=>document.querySelector(s);
 const esc=x=>String(x??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const tidTxt=nr=>S.fv&&S.fv[nr]&&S.rad[nr]?'Förifyllt av Arvako':fmtTid(S.tid[nr]);
 const fmtTid=t=>t?new Date(t).toLocaleString('sv-SE',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'';
 const idag=()=>new Date().toISOString().slice(0,10);
 const KAM='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';
@@ -423,8 +426,14 @@ try{Object.assign(S,JSON.parse(ls.get(NYCKEL)||'{}'))}catch(e){}
 try{const m=JSON.parse(ls.get(MINNE)||'{}');['ue','orgnr','instrument'].forEach(k=>{if(!S[k]&&m[k])S[k]=m[k]})}catch(e){}
 function applyP(){if(P){PFALT.forEach(k=>{if(P[k])S[k]=P[k]});if(CFG.scen){if(P.scen)S.scen=P.scen;S.tillval=P.tillval||{}}}}
 /* Upprättad i efterhand: P.efterhand, P.slut, P.instrument, P.testsp, P.matt{S1:{voc,riso,kalla}}, P.bilder[{id,text,d}],
-   P.radbild{rad:'F1, F2'} och P.radtips{rad:'text'}. Läggs in en gång; montören kan ändra allt. Raderna bockas aldrig i förväg. */
-function applyEfterhand(){if(!P||!P.efterhand)return;
+   P.radbild{rad:'F1, F2'} och P.radtips{rad:'text'}. Läggs in en gång; montören kan ändra allt. P.forval{rad:'ok'|'ea'|...} och P.forkom{rad:'text'} är Arvakos
+   förslag på svar: märks Förifyllt av Arvako tills montören rör raden, och bekräftas med signaturen. */
+function applyForval(){if(!P||!P.forval||S.forvalInlagd)return;S.fv=S.fv||{};
+  Object.entries(P.forval).forEach(([nr,v])=>{if(!S.rad[nr]){S.rad[nr]=v;S.fv[nr]=1}});
+  Object.entries(P.forkom||{}).forEach(([nr,t])=>{if(!S.kom[nr])S.kom[nr]=t});
+  if(P.layoutandring&&S.rad.layout_status==='avv'&&!S.layout_andring)S.layout_andring=P.layoutandring;
+  S.forvalInlagd=true}
+function applyEfterhand(){if(!P||!P.efterhand)return;applyForval();
   if(S.efterhandInlagd){ // Arvako kan komplettera samma länk i efterhand: nya bilder och värden läggs till, inget skrivs över
     const pb=S.pb||(P.bilder||[]).map(b=>b.id);(P.bilder||[]).forEach(b=>{if(!pb.includes(b.id)&&!S.bilder.some(x=>x.id===b.id)){S.bilder.push({id:b.id,text:b.text});pb.push(b.id)}});S.pb=pb;
     Object.entries(P.matt||{}).forEach(([n,m])=>{if(!S.strangar.includes(n))return;const q=S.matt[n]=S.matt[n]||{};let ny=false;['voc','riso'].forEach(k=>{if(!q[k]&&m[k]){q[k]=m[k];ny=true}});if(ny&&m.kalla)q.kalla=m.kalla});
@@ -434,7 +443,7 @@ applyP();
 if(!S.ar)S.ar={};
 let timer,lagringOk=true;
 function spara(){clearTimeout(timer);timer=setTimeout(()=>{lagringOk=ls.set(NYCKEL,JSON.stringify(S));const m={ue:S.ue||'',orgnr:S.orgnr||'',instrument:S.instrument||''};ls.set(MINNE,JSON.stringify(m));status(lagringOk?'Sparat i telefonen '+new Date().toLocaleTimeString('sv-SE',{hour:'2-digit',minute:'2-digit'}):'Telefonen sparar inte utkastet — fyll i och skicka utan att stänga sidan')},250)}
-function status(t){const el=$('#status');if(!el)return;const sak=saknas();el.innerHTML=(sak.length?'<span class="saknas">Saknas: '+esc(sak.join(', '))+'</span><br>':'')+esc(t)}
+function status(t){const el=$('#status');if(!el)return;const sak=saknas();el.innerHTML=(sak.length?'<span class="saknas">Saknas: '+esc(sak.join(', '))+'</span> '+(document.querySelector('.rad.kvar')?'<a href="#" id="nasta">Visa nästa rad</a>':'')+'<br>':'')+esc(t)}
 
 /* bilder: IndexedDB, annars i minnet */
 const BILDMINNE={};
@@ -531,7 +540,7 @@ function renderCheck(){
       const varden=(o.v||[]).map(([k,enh,etik])=>`<label class="varde">${etik?`<span>${etik}</span>`:''}<input inputmode="${/^(jfb|lbjfb|prodtid)$/.test(k)?'text':'decimal'}" data-val="${nr}:${k}" value="${esc((S.val[nr]||{})[k])}">${enh?`<span>${enh}</span>`:''}</label>`).join('');
       d.innerHTML=`<div class="nr">${vn(nr)}</div><div class="txt">${txt}${o.ans?`<span class="ans">${o.ans}</span>`:''}</div>
         <div class="linje"><div class="val" data-rad="${nr}">${knappar}</div>${varden}<div class="kom"><input data-kom="${nr}" placeholder="${o.alt?'Var / kommentar':'Kommentar'}"></div></div>
-        <div class="tid" data-tid="${nr}">${fmtTid(S.tid[nr])}</div>${P&&P.radbild&&P.radbild[nr]?`<div class="bildref">Bild ${esc(P.radbild[nr])}</div>`:''}${P&&P.radtips&&P.radtips[nr]?`<div class="radtips">${esc(P.radtips[nr])}</div>`:''}`;
+        <div class="tid" data-tid="${nr}">${tidTxt(nr)}</div>${P&&P.radbild&&P.radbild[nr]?`<div class="bildref">Bild ${esc(P.radbild[nr])}</div>`:''}${P&&P.radtips&&P.radtips[nr]?`<div class="radtips">${esc(P.radtips[nr])}</div>`:''}`;
       s.appendChild(d);
       const inp=d.querySelector('[data-kom]');inp.value=S.kom[nr]||'';inp.oninput=()=>{S.kom[nr]=inp.value;spara()};
       d.querySelectorAll('[data-val]').forEach(vi=>vi.oninput=()=>{const [n,k]=vi.dataset.val.split(':');(S.val[n]=S.val[n]||{})[k]=vi.value;spara()});
@@ -541,20 +550,22 @@ function renderCheck(){
   document.querySelectorAll('[data-vn]').forEach(e=>e.textContent=vn(e.dataset.vn));
   uppdVal();
 }
-function uppdVal(){document.querySelectorAll('.val[data-rad]').forEach(g=>{const v=S.rad[g.dataset.rad]||'';g.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v))})}
+function uppdVal(){document.querySelectorAll('.val[data-rad]').forEach(g=>{const v=S.rad[g.dataset.rad]||'';g.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v));if(P&&P.forval)g.closest('.rad').classList.toggle('kvar',!v)})}
 document.addEventListener('click',e=>{
   const ab=e.target.closest('.val[data-arval] button');if(ab){const nr=ab.parentElement.dataset.arval;const a=S.ar[nr]=S.ar[nr]||{};a.s=a.s===ab.dataset.v?'':ab.dataset.v;ab.parentElement.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.v===a.s));spara();return}
 });
 document.addEventListener('click',e=>{
   const b=e.target.closest('.val[data-rad] button');if(!b||b.closest('#slutfor'))return;
   const g=b.closest('.val'),nr=g.dataset.rad;
-  S.rad[nr]=S.rad[nr]===b.dataset.v?'':b.dataset.v;
+  S.rad[nr]=S.rad[nr]===b.dataset.v?'':b.dataset.v;if(S.fv)delete S.fv[nr];
   S.tid[nr]=S.rad[nr]?new Date().toISOString():undefined;
   const t=document.querySelector(`[data-tid="${nr}"]`);if(t)t.textContent=fmtTid(S.tid[nr]);
   if(S.rad[nr]==='avv'||S.rad[nr]==='ext'){const k=g.parentElement.querySelector('.kom input');if(k)k.focus()}
   else if(S.rad[nr]==='ok'){const v=g.parentElement.querySelector('[data-val]');if(v&&!v.value)v.focus()}
   uppdVal();spara();
 });
+
+document.addEventListener('click',e=>{if(!e.target.closest('#nasta'))return;e.preventDefault();const k=document.querySelector('.rad.kvar');if(k)k.scrollIntoView({behavior:'smooth',block:'center'})});
 
 /* strängmätning */
 function voc(m){return parseFloat(String(m.voc||'').replace(',','.').replace('−','-'))}
@@ -597,7 +608,7 @@ function signatur(cv,onChange){
 function saknas(){
   const s=[];if(!S.projektnamn)s.push('projekt');if(!S.adress)s.push('adress');if(!S.ue||!S.orgnr)s.push('företag och org.nr');if(CFG.scen&&!S.scen)s.push('vilket jobb');
   const rader=synligaRader().filter(r=>!arRad(r));
-  const ej=rader.filter(r=>!S.rad[r[0]]);if(ej.length)s.push(ej.length+' rader');
+  const ej=rader.filter(r=>!S.rad[r[0]]);if(ej.length)s.push(P&&P.forval&&ej.length<8?'rad '+ej.map(r=>vn(r[0])).join(', '):ej.length+' rader');
   const avvUtan=rader.filter(r=>S.rad[r[0]]==='avv'&&!(S.kom[r[0]]||'').trim()).map(r=>vn(r[0]));if(avvUtan.length)s.push('kommentar på '+avvUtan.join('/'));
   const utanVarde=rader.filter(r=>S.rad[r[0]]==='ok'&&r[2]&&r[2].v&&r[2].v.some(([k])=>!((S.val[r[0]]||{})[k]||'').trim())).map(r=>vn(r[0]));if(utanVarde.length)s.push('värde på '+utanVarde.join('/'));
   if(CFG.strang==='alltid'||(CFG.strang==='s3'&&S.scen==='3')){const m=S.strangar.filter(n=>{const q=S.matt[n]||{};return !(q.voc&&q.riso)});if(m.length)s.push('strängvärden '+m.join('/'))}
@@ -716,6 +727,7 @@ async function skicka(){
   const doc=document.documentElement.cloneNode(true);const w=doc.querySelector('.wrap');
   doc.querySelectorAll('script,datalist,#slutfor,#forbered,.dock,#intro,#arvako-lank,#efter-skicka,#vantabild').forEach(x=>x.remove());
   doc.querySelector('body').classList.add('klar');
+  if(S.fv&&S.sig&&S.intyg)Object.keys(S.fv).forEach(nr=>{const t=doc.querySelector(`[data-tid="${nr}"]`);if(t)t.textContent='Förifyllt av Arvako, bekräftat av montageledaren '+(S.sign_datum||'')});
   for(const inp of doc.querySelectorAll('input,textarea')){
     if(inp.type==='file'){inp.remove();continue}
     const live=document.querySelector(cssPath(inp));
@@ -850,7 +862,9 @@ function visaForifyllt(){
     if(P.layouttips){const t=$('#layoutbild');if(t)t.insertAdjacentHTML('afterend',`<div class="radtips" style="margin-top:8px">${esc(P.layouttips)}</div>`)}
     if(!P.layout){const t=$('#layoutbild');if(t)t.innerHTML='<span>Stränglayouten saknas här.</span>'}
     $('#s-projekt').insertAdjacentHTML('beforebegin',`<div class="efterhand" id="efterhand"><b>Upprättad i efterhand</b>${esc(P.efterhand)}</div>`);
-    const i=$('#intro');if(i)i.innerHTML='<b>Så gör du</b><p>Arvako har lagt in dina bilder, mätvärdena som syns på dem, stränglayouten och projektuppgifterna. Kvar för dig:</p><ol><li>Bekräfta stränglayouten.</li><li>Gå igenom raderna och bocka det som stämmer. Under raden står vilken bild som hör till. Stämmer något inte: välj Avvikelse och skriv vad.</li><li>Kolla att mätvärdena är rätt och att de hör till rätt sträng. Ändra om något är fel.</li><li>Skriv ditt namn, signera med dagens datum och tryck <b style="display:inline">Skicka</b>.</li></ol><p>Vet du inte, gissa inte: lämna raden tom och skriv en kommentar.</p>';
+    if(P.forval){document.querySelectorAll('#s-sign small').forEach(x=>{if(x.textContent.includes('tidsstämplade'))x.innerHTML=x.innerHTML.replace('Raderna är tidsstämplade när de registrerades i formuläret.','Raderna som Arvako har förifyllt är förslag som montageledaren har gått igenom och bekräftar med sin signatur. Övriga rader är tidsstämplade när de registrerades i formuläret.')});
+      const i=$('#intro');if(i)i.innerHTML='<b>Så gör du</b><p>Det mesta är redan ifyllt, utifrån dina bilder och att villorna är gjorda på samma sätt. Svaren är förslag tills du signerar.</p><ol><li>Ögna igenom raderna. Ändra det som inte stämmer för just det här huset.</li><li>Fyll i det som är markerat med orange kant.</li><li>Kolla mätvärdena och fyll i det som saknas.</li><li>Skriv ditt namn, signera med dagens datum och tryck <b style="display:inline">Skicka</b>.</li></ol><p>Vet du inte, gissa inte: ta bort bocken och skriv en kommentar.</p>';}
+    else{const i=$('#intro');if(i)i.innerHTML='<b>Så gör du</b><p>Arvako har lagt in dina bilder, mätvärdena som syns på dem, stränglayouten och projektuppgifterna. Kvar för dig:</p><ol><li>Bekräfta stränglayouten.</li><li>Gå igenom raderna och bocka det som stämmer. Under raden står vilken bild som hör till. Stämmer något inte: välj Avvikelse och skriv vad.</li><li>Kolla att mätvärdena är rätt och att de hör till rätt sträng. Ändra om något är fel.</li><li>Skriv ditt namn, signera med dagens datum och tryck <b style="display:inline">Skicka</b>.</li></ol><p>Vet du inte, gissa inte: lämna raden tom och skriv en kommentar.</p>';}
     if(P.vanta)$('#s-projekt').insertAdjacentHTML('beforebegin',`<div class="utkast" style="display:block" id="vantabild"><b>Vänta med den här.</b> ${esc(P.vanta)}</div>`);
     return;
   }
